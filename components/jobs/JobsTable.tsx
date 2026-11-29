@@ -187,6 +187,24 @@ function Details({
             <span className="text-muted"> (posted: {job.salary.text})</span>
           )}
         </p>
+        {job.applyOptions && job.applyOptions.length > 1 && (
+          <div>
+            <p className="text-muted">Also listed on</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {job.applyOptions.map((o) => (
+                <a
+                  key={o.url}
+                  href={o.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted transition hover:border-white/25 hover:text-fg"
+                >
+                  {o.publisher} <FiArrowUpRight className="inline" />
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
         <div>
           <p className="text-muted">From the posting</p>
           <p className="mt-1.5 leading-relaxed text-fg/80">
@@ -285,7 +303,7 @@ export default function JobsTable({
 }) {
   const [tab, setTab] = useState("todo");
   const [query, setQuery] = useState("");
-  const [source, setSource] = useState<"all" | "linkedin" | "indeed">("all");
+  const [source, setSource] = useState<"all" | JobRow["source"]>("all");
   const [sort, setSort] = useState<keyof typeof sorts>("posted");
   const [open, setOpen] = useState<string | null>(null);
 
@@ -358,6 +376,7 @@ export default function JobsTable({
             className="rounded-full border border-line bg-surface px-3 py-1.5 text-sm outline-none"
           >
             <option value="all">All sources</option>
+            <option value="jsearch">Google Jobs</option>
             <option value="linkedin">LinkedIn</option>
             <option value="indeed">Indeed</option>
           </select>

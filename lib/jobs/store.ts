@@ -15,7 +15,7 @@ export const storeKind = () =>
   jobsConfig.redis.url && jobsConfig.redis.token ? "redis" : "file";
 
 /** True when jobs can't be saved here: a serverless host with no Redis. */
-export const storageMissing = () => isServerless && storeKind() === "file";
+export const storageMissing = () => isServerless() && storeKind() === "file";
 
 async function redis(command: (string | number)[]) {
   const res = await fetch(jobsConfig.redis.url!, {

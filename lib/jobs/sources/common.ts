@@ -1,4 +1,4 @@
-import type { Job, JobSource } from "../types";
+import type { Job, JobSource, Workplace } from "../types";
 
 /**
  * Thrown when a site refuses us: rate limiting, a verification page, or a
@@ -28,6 +28,8 @@ export type Posting = Pick<
   | "description"
   | "postedAt"
   | "salary"
+  | "publisher"
+  | "applyOptions"
 >;
 
 export type FetchContext = {
@@ -39,6 +41,17 @@ export type FetchContext = {
 };
 
 export const outOfTime = (ctx: FetchContext) => Date.now() > ctx.deadline;
+
+/** Best guess at the work arrangement from the posting text. */
+export function workplaceFromText(text: string): Workplace {
+  if (/\bhybrid\b/i.test(text)) return "hybrid";
+  if (
+    /\b(fully remote|100% remote|remote[\s-]first|work from home)\b/i.test(text)
+  )
+    return "remote";
+  if (/\b(on[\s-]?site|in[\s-]office)\b/i.test(text)) return "onsite";
+  return "unknown";
+}
 
 export const clean = (s: string | null | undefined) =>
   (s ?? "").replace(/\s+/g, " ").trim();

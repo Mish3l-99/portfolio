@@ -1,4 +1,5 @@
-export type JobSource = "linkedin" | "indeed";
+/** jsearch = Google for Jobs via the JSearch API (covers LinkedIn, Bayt, GulfTalent, company sites…). */
+export type JobSource = "jsearch" | "linkedin" | "indeed";
 
 export type Workplace = "hybrid" | "remote" | "onsite" | "unknown";
 
@@ -37,6 +38,10 @@ export type Job = {
   url: string;
   /** Company-site application link, when the posting sends you off-site. */
   applyUrl: string | null;
+  /** JSearch only: the site the posting comes from, e.g. "LinkedIn" or "Bayt.com". */
+  publisher?: string;
+  /** JSearch only: every site the same posting can be applied through. */
+  applyOptions?: { publisher: string; url: string }[];
   /** Easy Apply / Indeed Apply. null = unknown. */
   easyApply: boolean | null;
   description: string;

@@ -82,12 +82,25 @@ export function salaryFrom(
   max: number | null,
   period: string,
   text: string,
+  currency = "AED",
 ): Salary | null {
+  // Only AED and USD figures can be converted reliably.
+  const usd = /^usd$/i.test(currency);
+  if (!usd && !/^aed$/i.test(currency)) return null;
   const p = (
-    { YEARLY: "year", MONTHLY: "month", HOURLY: "hour", DAILY: "day" } as const
+    {
+      YEARLY: "year",
+      YEAR: "year",
+      MONTHLY: "month",
+      MONTH: "month",
+      HOURLY: "hour",
+      HOUR: "hour",
+      DAILY: "day",
+      DAY: "day",
+    } as const
   )[period.toUpperCase() as "YEARLY"];
-  const lo = min ? toMonthlyAed(min, p ?? null, false) : null;
-  const hi = max ? toMonthlyAed(max, p ?? null, false) : lo;
+  const lo = min ? toMonthlyAed(min, p ?? null, usd) : null;
+  const hi = max ? toMonthlyAed(max, p ?? null, usd) : lo;
   if (!lo && !hi) return null;
   return { min: lo ?? hi, max: hi, text };
 }

@@ -1,5 +1,7 @@
 import path from "node:path";
 
+import type { JobSource } from "./types";
+
 const env = (key: string) => process.env[key]?.trim() || undefined;
 
 const num = (key: string, fallback: number) => {
@@ -14,6 +16,11 @@ const list = (key: string, fallback: string[]) =>
     .filter(Boolean) ?? fallback;
 
 const minSalary = num("JOBS_MIN_SALARY", 15000);
+
+/** Serverless hosts have no persistent disk (so they need Redis) and get blocked by job sites. */
+export function isServerless() {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
 
 export const jobsConfig = {
   /** Local storage (db.json) when no Redis is configured. Gitignored. */
@@ -39,9 +46,27 @@ export const jobsConfig = {
   maxAgeDays: num("JOBS_MAX_AGE_DAYS", 7),
   /** Result pages per keyword (LinkedIn: 10 jobs/page, Indeed: ~15). */
   pagesPerSearch: num("JOBS_PAGES", 2),
-  sources: list("JOBS_SOURCES", ["linkedin", "indeed"]) as (
-    "linkedin" | "indeed"
-  )[],
+  /**
+   * JSearch works anywhere. LinkedIn/Indeed block data-centre IPs, so on a
+   * server only JSearch runs; from home LinkedIn is searched directly too.
+   */
+  sources: list(
+    "JOBS_SOURCES",
+    env("JSEARCH_API_KEY")
+      ? ["jsearch", ...(isServerless() ? [] : ["linkedin"])]
+      : ["linkedin", "indeed"],
+  ) as JobSource[],
+
+  /** OpenWeb Ninja JSearch (Google for Jobs). One query = one request; the free plan is ~200/month. */
+  jsearch: {
+    apiKey: env("JSEARCH_API_KEY"),
+    queries: list("JOBS_JSEARCH_QUERIES", [
+      "Frontend Developer",
+      "Full Stack Developer",
+      "React Developer",
+      "Software Engineer JavaScript",
+    ]),
+  },
 
   /** Postings scoring below this are marked low match. */
   minScore: num("JOBS_MIN_SCORE", 3),
@@ -68,8 +93,3 @@ export const jobsPaths = {
   db: path.join(jobsConfig.dataDir, "db.json"),
   lock: path.join(jobsConfig.dataDir, "db.lock"),
 };
-
-/** Serverless hosts have no persistent disk, so they need Redis. */
-export const isServerless = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME,
-);

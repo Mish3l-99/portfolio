@@ -3,6 +3,7 @@ import { assess, isExcludedCompany } from "./match";
 import { expectedSalaryFor } from "./salary";
 import type { FetchContext, Posting } from "./sources/common";
 import { fetchIndeed } from "./sources/indeed";
+import { fetchJSearch } from "./sources/jsearch";
 import { fetchLinkedIn } from "./sources/linkedin";
 import { readDb, saveRun, updateDb } from "./store";
 import type { Job, RunSummary } from "./types";
@@ -54,6 +55,12 @@ function save(postings: Posting[]) {
   });
 }
 
+const fetchers = {
+  jsearch: fetchJSearch,
+  linkedin: fetchLinkedIn,
+  indeed: fetchIndeed,
+};
+
 const g = globalThis as typeof globalThis & { __jobsRefreshing?: boolean };
 
 /**
@@ -90,10 +97,7 @@ export async function refreshJobs({
         ctx.warn(`Ran out of time before ${source} — run again to continue.`);
         break;
       }
-      const postings =
-        source === "linkedin"
-          ? await fetchLinkedIn(ctx)
-          : await fetchIndeed(ctx);
+      const postings = await fetchers[source](ctx);
       run.seen += postings.length;
       run.added += await save(postings);
     }

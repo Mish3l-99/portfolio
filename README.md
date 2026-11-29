@@ -41,14 +41,18 @@ A private dashboard that collects UAE roles from LinkedIn and Indeed and builds 
 one-page resume tailored to each posting. You apply yourself: open the posting,
 download its resume, then tick it off.
 
-No browser automation is involved. Jobs are fetched over plain HTTP and the PDF is
-rendered with `@react-pdf/renderer`, so it runs locally or on Vercel.
+No browser automation is involved. Jobs come from the JSearch API (Google for Jobs:
+LinkedIn, Bayt, GulfTalent, company sites…) and, when run from home, LinkedIn's public
+listings. The PDF is rendered with `@react-pdf/renderer`, so it runs locally or on Vercel.
+LinkedIn and Indeed block data-centre IPs, so on Vercel only JSearch is used.
 Without `JOBS_USERNAME`/`JOBS_PASSWORD` set, `/jobs` returns 404.
 
 ```
 JOBS_USERNAME=...
 JOBS_PASSWORD=...
+JSEARCH_API_KEY=...            # OpenWeb Ninja key, subscribed to JSearch (free plan ≈ 200 requests/month)
 # optional
+JOBS_JSEARCH_QUERIES=Frontend Developer,Full Stack Developer   # 1 request each per search
 JOBS_MIN_SALARY=15000          # monthly AED floor, never asked below this
 JOBS_DEFAULT_SALARY=18000      # suggested ask when a posting shows no range
 JOBS_KEYWORDS=React Developer,Full Stack Developer
@@ -68,7 +72,7 @@ JOBS_AI=false                  # turn off the one small summary-polish call per 
 | `lib/jobs/profile.ts`      | Structured resume the tailoring picks from             |
 | `lib/jobs/tailor.ts`       | Per-job tailoring (bullet order, skills, summary)      |
 | `lib/jobs/resume/`         | PDF layout                                             |
-| `lib/jobs/sources/`        | LinkedIn / Indeed search                               |
+| `lib/jobs/sources/`        | JSearch / LinkedIn / Indeed search                     |
 | `lib/jobs/store.ts`        | Storage (Redis or `.jobs/db.json`)                     |
 
 ## Scripts

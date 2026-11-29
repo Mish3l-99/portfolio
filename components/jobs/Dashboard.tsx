@@ -30,7 +30,8 @@ type Settings = {
   aiEnabled: boolean;
 };
 
-const sourceName = (s: string) => (s === "linkedin" ? "LinkedIn" : "Indeed");
+const sourceName = (s: string) =>
+  ({ jsearch: "Google Jobs", linkedin: "LinkedIn", indeed: "Indeed" })[s] ?? s;
 
 function useDashboard(initial: DashboardData) {
   const router = useRouter();

@@ -14,6 +14,7 @@ import {
   searchGuard,
   type FetchContext,
   type Posting,
+  workplaceFromText,
 } from "./common";
 
 /**
@@ -43,13 +44,7 @@ function workplaceOf(r: IndeedResult, text: string): Workplace {
     `${r.remoteWorkModel?.type ?? ""} ${r.remoteWorkModel?.text ?? ""}`.toLowerCase();
   if (/hybrid/.test(model)) return "hybrid";
   if (/remote/.test(model)) return "remote";
-  if (/\bhybrid\b/i.test(text)) return "hybrid";
-  if (
-    /\b(fully remote|100% remote|remote[\s-]first|work from home)\b/i.test(text)
-  )
-    return "remote";
-  if (/\b(on[\s-]?site|in[\s-]office)\b/i.test(text)) return "onsite";
-  return "unknown";
+  return workplaceFromText(text);
 }
 
 async function results(q: string, start: number) {

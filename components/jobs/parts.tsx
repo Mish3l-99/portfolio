@@ -43,29 +43,42 @@ export function StatusBadge({
 export function SourceBadge({
   job,
 }: {
-  job: Pick<JobRow, "source" | "easyApply">;
+  job: Pick<JobRow, "source" | "easyApply" | "publisher">;
 }) {
-  const linkedin = job.source === "linkedin";
+  const site =
+    job.source === "jsearch"
+      ? (job.publisher ?? "Google Jobs")
+      : job.source === "linkedin"
+        ? "LinkedIn"
+        : "Indeed";
+  const tone = /linkedin/i.test(site)
+    ? "bg-[#0a66c2]/20 text-[#7cb8f5]"
+    : /indeed/i.test(site)
+      ? "bg-[#2557a7]/20 text-[#9db8f0]"
+      : "bg-white/8 text-fg/80";
+  const note =
+    job.source === "jsearch"
+      ? "via Google Jobs"
+      : job.easyApply === null
+        ? null
+        : job.easyApply
+          ? job.source === "linkedin"
+            ? "Easy Apply"
+            : "Indeed Apply"
+          : "Company site";
   return (
     <span className="flex flex-col items-start gap-1">
       <span
         className={cn(
-          "rounded-md px-1.5 py-0.5 font-mono text-[11px] font-medium",
-          linkedin
-            ? "bg-[#0a66c2]/20 text-[#7cb8f5]"
-            : "bg-[#2557a7]/20 text-[#9db8f0]",
+          "max-w-[140px] truncate rounded-md px-1.5 py-0.5 font-mono text-[11px] font-medium",
+          tone,
         )}
+        title={site}
       >
-        {linkedin ? "LinkedIn" : "Indeed"}
+        {site}
       </span>
-      {job.easyApply !== null && (
-        <span className="text-[11px] whitespace-nowrap text-muted">
-          {job.easyApply
-            ? linkedin
-              ? "Easy Apply"
-              : "Indeed Apply"
-            : "Company site"}
-        </span>
+      {note && (
+        <span className="text-[11px] whitespace-nowrap text-muted">{note}</span>
       )}
     </span>
   );
