@@ -72,12 +72,24 @@ export async function readDb(): Promise<Db> {
   }
 }
 
-/** Old postings you never acted on are dropped so the store stays small. */
+/**
+ * Drops what's no longer worth listing: postings found long ago, and postings
+ * that were already old when published (stale Google Jobs listings).
+ * Anything you applied to is always kept.
+ */
 function prune(db: Db) {
-  const cutoff = Date.now() - jobsConfig.keepDays * 864e5;
-  for (const [id, job] of Object.entries(db.jobs))
-    if (job.status !== "applied" && new Date(job.foundAt).getTime() < cutoff)
+  const now = Date.now();
+  const foundCutoff = now - jobsConfig.keepDays * 864e5;
+  const postedCutoff = now - 30 * 864e5;
+  for (const [id, job] of Object.entries(db.jobs)) {
+    if (job.status === "applied") continue;
+    const posted = job.postedAt ? new Date(job.postedAt).getTime() : null;
+    if (
+      new Date(job.foundAt).getTime() < foundCutoff ||
+      (posted !== null && posted < postedCutoff)
+    )
       delete db.jobs[id];
+  }
   db.runs = db.runs.slice(0, 20);
 }
 
@@ -115,7 +127,30 @@ async function writeDb(db: Db) {
   await fs.rename(tmp, jobsPaths.db);
 }
 
-/** Read-modify-write. Writes are tiny and single-user, so last write wins is fine on Redis. */
+const LOCK = "jobs:lock";
+const RELEASE =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
+/**
+ * Same idea as the file lock, for Redis: background resume workers, the
+ * daily search and your clicks all write the one document, so writes queue up.
+ * The lock expires on its own if a function dies holding it.
+ */
+async function withRedisLock<T>(fn: () => Promise<T>): Promise<T> {
+  const token = crypto.randomUUID();
+  for (let attempt = 0; ; attempt++) {
+    if (await redis(["SET", LOCK, token, "NX", "PX", 10_000])) break;
+    if (attempt > 300) throw new Error("Timed out waiting for db lock");
+    await new Promise((r) => setTimeout(r, 30 + Math.random() * 40));
+  }
+  try {
+    return await fn();
+  } finally {
+    await redis(["EVAL", RELEASE, 1, LOCK, token]).catch(() => undefined);
+  }
+}
+
+/** Read-modify-write under a lock, so concurrent writers never drop each other's changes. */
 export async function updateDb<T>(fn: (db: Db) => T): Promise<T> {
   if (storageMissing())
     throw new Error(
@@ -127,7 +162,7 @@ export async function updateDb<T>(fn: (db: Db) => T): Promise<T> {
     await writeDb(db);
     return result;
   };
-  return storeKind() === "redis" ? run() : withFileLock(run);
+  return storeKind() === "redis" ? withRedisLock(run) : withFileLock(run);
 }
 
 export function updateJob(id: string, patch: Partial<Job>) {

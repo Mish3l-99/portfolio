@@ -11,6 +11,18 @@ import type { Job, RunSummary } from "./types";
 /** Descriptions are only needed for scoring and tailoring; cap them to keep storage small. */
 const MAX_DESCRIPTION = 6000;
 
+/**
+ * Google Jobs keeps reposted and long-open listings around, and its date filter
+ * isn't strict, so anything posted before the search window (plus a few days'
+ * slack for late indexing) is dropped here.
+ */
+export const isStale = (postedAt: string | null) =>
+  Boolean(
+    postedAt &&
+      Date.now() - new Date(postedAt).getTime() >
+        (jobsConfig.maxAgeDays + 3) * 864e5,
+  );
+
 const norm = (s: string) =>
   s
     .toLowerCase()
@@ -34,7 +46,10 @@ function toJob(p: Posting, now: string): Job {
   };
 }
 
-/** Saves new postings, skipping your employer and cross-posted duplicates. */
+/**
+ * Saves new postings, skipping your employer and cross-posted duplicates.
+ * Good matches are queued for a tailored resume straight away.
+ */
 function save(postings: Posting[]) {
   const now = new Date().toISOString();
   return updateDb((db) => {
@@ -45,9 +60,22 @@ function save(postings: Posting[]) {
     for (const p of postings) {
       const id = `${p.source}:${p.externalId}`;
       const twin = `${norm(p.company)}|${norm(p.title)}`;
-      if (db.jobs[id] || seen.has(twin) || isExcludedCompany(p.company))
+      if (
+        db.jobs[id] ||
+        seen.has(twin) ||
+        isExcludedCompany(p.company) ||
+        isStale(p.postedAt)
+      )
         continue;
-      db.jobs[id] = toJob(p, now);
+      const job = toJob(p, now);
+      if (!job.lowMatch)
+        job.resume = {
+          status: "queued",
+          fresh: false,
+          error: null,
+          updatedAt: now,
+        };
+      db.jobs[id] = job;
       seen.add(twin);
       added++;
     }

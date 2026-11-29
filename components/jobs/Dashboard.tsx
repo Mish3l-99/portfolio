@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FiAlertTriangle,
+  FiFileText,
   FiLoader,
   FiLogOut,
   FiSearch,
@@ -12,14 +13,14 @@ import {
 
 import {
   logout,
+  queueResumesAction,
   refreshAction,
-  retailorAction,
   setStatusAction,
 } from "@/app/jobs/actions";
 import type { DashboardData, JobRow } from "@/lib/jobs/view";
 import { cn } from "@/utils";
 
-import JobsTable, { type RowAction } from "./JobsTable";
+import JobsTable, { resumeStatus, type RowAction } from "./JobsTable";
 import { formatAed, timeAgo } from "./parts";
 
 type Settings = {
@@ -51,6 +52,28 @@ function useDashboard(initial: DashboardData) {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
+
+  // While resumes are being prepared: watch progress, and keep the queue moving.
+  const pending = data.jobs.some((j) =>
+    ["queued", "generating"].includes(j.resume?.status ?? ""),
+  );
+  useEffect(() => {
+    if (!pending) return;
+    const poll = setInterval(refresh, 3000);
+    let alive = true;
+    void (async () => {
+      while (alive) {
+        const res = await fetch("/api/jobs/resumes", { method: "POST" })
+          .then((r) => r.json() as Promise<{ done?: number }>)
+          .catch(() => ({ done: 0 }));
+        if (!res.done) await new Promise((r) => setTimeout(r, 4000));
+      }
+    })();
+    return () => {
+      alive = false;
+      clearInterval(poll);
+    };
+  }, [pending, refresh]);
 
   return { data, refresh };
 }
@@ -111,6 +134,11 @@ export default function Dashboard({
       total: jobs.length,
       newToday: jobs.filter((j) => new Date(j.foundAt).toDateString() === today)
         .length,
+      /** Good matches still without a resume (never generated). */
+      missingResume: open.filter((j) => !j.lowMatch && !resumeStatus(j)),
+      preparing: jobs.filter((j) =>
+        ["queued", "generating"].includes(resumeStatus(j) ?? ""),
+      ).length,
     };
   }, [jobs]);
 
@@ -137,13 +165,19 @@ export default function Dashboard({
     setSearching(false);
   }
 
+  async function prepareAll() {
+    await queueResumesAction(stats.missingResume.map((j) => j.id));
+    await refresh();
+  }
+
   async function onAction(job: JobRow, action: RowAction) {
     setBusyId(job.id);
     setNotice(null);
     try {
       if (action.type === "status")
         await setStatusAction(job.id, action.status);
-      if (action.type === "retailor") await retailorAction(job.id);
+      if (action.type === "resume")
+        await queueResumesAction([job.id], action.fresh);
     } catch (error) {
       setNotice({ text: (error as Error).message });
     }
@@ -223,6 +257,28 @@ export default function Dashboard({
             </button>
           </div>
 
+          {(stats.preparing > 0 || stats.missingResume.length > 0) && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+              {stats.preparing > 0 && (
+                <span className="flex items-center gap-2 text-muted">
+                  <FiLoader className="animate-spin text-brand" />
+                  Preparing {stats.preparing} resume
+                  {stats.preparing === 1 ? "" : "s"}…
+                </span>
+              )}
+              {stats.missingResume.length > 0 && (
+                <button
+                  onClick={prepareAll}
+                  className="btn-ghost px-3.5 py-1.5 text-xs"
+                >
+                  <FiFileText /> Prepare resumes for{" "}
+                  {stats.missingResume.length} job
+                  {stats.missingResume.length === 1 ? "" : "s"}
+                </button>
+              )}
+            </div>
+          )}
+
           {settings.jsearchLimit !== null && (
             <p className="mt-4 text-xs text-muted">
               Google Jobs requests left today:{" "}
@@ -273,7 +329,7 @@ export default function Dashboard({
               ["Pick a job", "Open “To apply”. Best matches and newest first."],
               [
                 "Grab the resume",
-                "Download it; it’s tailored to that posting, one page.",
+                "It’s prepared in the background; download it when it says ready.",
               ],
               ["Apply & tick", "Apply on the site, then hit ✓ to file it."],
             ].map(([title, body], i) => (

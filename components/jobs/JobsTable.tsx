@@ -5,8 +5,11 @@ import {
   FiArrowUpRight,
   FiCheck,
   FiChevronDown,
+  FiClock,
   FiDownload,
   FiEye,
+  FiFileText,
+  FiLoader,
   FiRefreshCw,
   FiRotateCcw,
   FiSearch,
@@ -28,7 +31,8 @@ import {
 
 export type RowAction =
   | { type: "status"; status: JobStatus }
-  | { type: "retailor" };
+  /** Queue the resume; `fresh` rewrites it with new phrasing. */
+  | { type: "resume"; fresh: boolean };
 
 type OnAction = (job: JobRow, action: RowAction) => void;
 
@@ -93,29 +97,107 @@ function Salary({ job }: { job: JobRow }) {
   );
 }
 
-/** Apply + resume: the two things you do with every posting. */
-function PrimaryActions({ job }: { job: JobRow }) {
+function ApplyButton({ job }: { job: JobRow }) {
   return (
-    <>
-      <a
-        href={applyHref(job)}
-        target="_blank"
-        rel="noreferrer"
-        className={cn(
-          "px-3.5 py-1.5 text-xs whitespace-nowrap",
-          job.status === "new" ? "btn-primary" : "btn-ghost",
+    <a
+      href={applyHref(job)}
+      target="_blank"
+      rel="noreferrer"
+      className={cn(
+        "px-3.5 py-1.5 text-xs whitespace-nowrap",
+        job.status === "new" ? "btn-primary" : "btn-ghost",
+      )}
+    >
+      {job.status === "applied" ? "Posting" : "Apply"} <FiArrowUpRight />
+    </a>
+  );
+}
+
+export const resumeStatus = (job: JobRow) =>
+  job.resume?.status ?? (job.tailoring ? "ready" : null);
+
+/** The resume as a little job: generate → queued → tailoring → download, with retry/regenerate. */
+function ResumeCell({
+  job,
+  busy,
+  onAction,
+}: {
+  job: JobRow;
+  busy: boolean;
+  onAction: OnAction;
+}) {
+  const status = resumeStatus(job);
+  const queue = (fresh: boolean) => onAction(job, { type: "resume", fresh });
+
+  if (status === "queued" || status === "generating")
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs whitespace-nowrap text-muted">
+        {status === "generating" ? (
+          <FiLoader className="animate-spin text-brand" />
+        ) : (
+          <FiClock />
         )}
-      >
-        {job.status === "applied" ? "Posting" : "Apply"} <FiArrowUpRight />
-      </a>
-      <a
-        href={resumeHref(job.id, true)}
-        className="btn-ghost px-3.5 py-1.5 text-xs whitespace-nowrap"
-        title="Download the resume tailored for this job"
-      >
-        <FiDownload /> Resume
-      </a>
-    </>
+        {status === "generating" ? "Tailoring…" : "Queued"}
+      </span>
+    );
+
+  if (status === "ready")
+    return (
+      <span className="flex items-center gap-1.5">
+        <a
+          href={resumeHref(job.id, true)}
+          className="btn-ghost px-3.5 py-1.5 text-xs whitespace-nowrap"
+          title="Download the resume tailored for this job"
+        >
+          <FiDownload /> Resume
+        </a>
+        <a
+          href={resumeHref(job.id)}
+          target="_blank"
+          rel="noreferrer"
+          className={iconBtn}
+          title="Preview"
+        >
+          <FiEye />
+        </a>
+        <button
+          className={iconBtn}
+          disabled={busy}
+          title="Regenerate with fresh wording"
+          onClick={() => queue(true)}
+        >
+          <FiRefreshCw />
+        </button>
+      </span>
+    );
+
+  if (status === "failed")
+    return (
+      <span className="flex items-center gap-2">
+        <span
+          className="text-xs text-brand-soft"
+          title={job.resume?.error ?? undefined}
+        >
+          Failed
+        </span>
+        <button
+          className="btn-ghost px-3 py-1.5 text-xs whitespace-nowrap"
+          disabled={busy}
+          onClick={() => queue(job.resume?.fresh ?? false)}
+        >
+          <FiRotateCcw /> Retry
+        </button>
+      </span>
+    );
+
+  return (
+    <button
+      className="btn-ghost px-3.5 py-1.5 text-xs whitespace-nowrap"
+      disabled={busy}
+      onClick={() => queue(false)}
+    >
+      <FiFileText /> Generate
+    </button>
   );
 }
 
@@ -242,33 +324,15 @@ function Details({
           </>
         ) : (
           <p className="text-muted">
-            The resume is tailored the first time you open or download it.
+            No tailored resume yet — hit Generate.
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          <a
-            href={resumeHref(job.id)}
-            target="_blank"
-            rel="noreferrer"
-            className="btn-ghost px-3.5 py-1.5 text-xs"
-          >
-            <FiEye /> Preview
-          </a>
-          <a
-            href={resumeHref(job.id, true)}
-            className="btn-ghost px-3.5 py-1.5 text-xs"
-          >
-            <FiDownload /> Download
-          </a>
-          <button
-            className="btn-ghost px-3.5 py-1.5 text-xs disabled:opacity-40"
-            disabled={busy}
-            title="Rewrite the summary and headline with fresh phrasing"
-            onClick={() => onAction(job, { type: "retailor" })}
-          >
-            <FiRefreshCw className={cn(busy && "animate-spin")} /> Re-tailor
-          </button>
-        </div>
+        {job.resume?.status === "failed" && job.resume.error && (
+          <p className="text-xs text-brand-soft">
+            Last attempt failed: {job.resume.error}
+          </p>
+        )}
+        <ResumeCell job={job} busy={busy} onAction={onAction} />
       </div>
     </div>
   );
@@ -437,8 +501,13 @@ export default function JobsTable({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2">
-                <PrimaryActions job={job} />
+              <div className="flex flex-wrap items-center gap-2">
+                <ApplyButton job={job} />
+                <ResumeCell
+                  job={job}
+                  busy={busyId === job.id}
+                  onAction={onAction}
+                />
                 <span className="ml-auto flex gap-1.5">
                   <StatusActions
                     job={job}
@@ -461,7 +530,7 @@ export default function JobsTable({
 
       {/* Desktop: table */}
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[980px] text-left text-sm">
+        <table className="w-full min-w-[1100px] text-left text-sm">
           <thead className="text-xs tracking-wide text-muted uppercase">
             <tr className="border-b border-line">
               <th className="w-8 py-3 pl-4" />
@@ -472,6 +541,7 @@ export default function JobsTable({
               <th className="py-3 pr-4 font-medium">AED / month</th>
               <th className="py-3 pr-4 font-medium">Match</th>
               <th className="py-3 pr-4 font-medium">Status</th>
+              <th className="py-3 pr-4 font-medium">Resume</th>
               <th className="py-3 pr-4 text-right font-medium">Actions</th>
             </tr>
           </thead>
@@ -547,8 +617,15 @@ export default function JobsTable({
                       )}
                     </td>
                     <td className="py-4 pr-4">
+                      <ResumeCell
+                        job={job}
+                        busy={busyId === job.id}
+                        onAction={onAction}
+                      />
+                    </td>
+                    <td className="py-4 pr-4">
                       <div className="flex items-center justify-end gap-1.5">
-                        <PrimaryActions job={job} />
+                        <ApplyButton job={job} />
                         <StatusActions
                           job={job}
                           busy={busyId === job.id}
@@ -559,7 +636,7 @@ export default function JobsTable({
                   </tr>
                   {expanded && (
                     <tr>
-                      <td colSpan={9} className="p-0">
+                      <td colSpan={10} className="p-0">
                         <Details
                           job={job}
                           busy={busyId === job.id}

@@ -1,5 +1,8 @@
+import { after } from "next/server";
+
 import { jobsAuthConfigured } from "@/lib/jobs/auth";
 import { refreshJobs } from "@/lib/jobs/refresh";
+import { processResumes } from "@/lib/jobs/resume/queue";
 
 export const maxDuration = 300;
 
@@ -14,7 +17,9 @@ export async function GET(request: Request) {
   if (request.headers.get("authorization") !== `Bearer ${secret}`)
     return new Response("Unauthorized", { status: 401 });
   try {
-    return Response.json(await refreshJobs({ trigger: "cron" }));
+    const run = await refreshJobs({ trigger: "cron", budgetMs: 120_000 });
+    after(() => processResumes({ budgetMs: 150_000 }));
+    return Response.json(run);
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 500 });
   }

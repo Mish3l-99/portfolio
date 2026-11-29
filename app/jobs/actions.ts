@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 
 import {
   checkCredentials,
@@ -10,7 +11,7 @@ import {
   SESSION_TTL_S,
 } from "@/lib/jobs/auth";
 import { refreshJobs } from "@/lib/jobs/refresh";
-import { retailorResume } from "@/lib/jobs/resume";
+import { processResumes, queueResumes } from "@/lib/jobs/resume/queue";
 import { requireSession } from "@/lib/jobs/session";
 import { updateJob } from "@/lib/jobs/store";
 import type { JobStatus } from "@/lib/jobs/types";
@@ -48,11 +49,13 @@ export async function logout() {
   redirect("/jobs/login");
 }
 
-/** Searches LinkedIn + Indeed now. Takes a minute or two. */
+/** Searches now. New good matches get their resumes prepared in the background. */
 export async function refreshAction() {
   await requireSession();
   try {
-    return { ok: true as const, run: await refreshJobs() };
+    const run = await refreshJobs();
+    after(() => processResumes());
+    return { ok: true as const, run };
   } catch (error) {
     return { ok: false as const, error: (error as Error).message };
   }
@@ -69,7 +72,10 @@ export async function setStatusAction(id: string, status: JobStatus) {
   });
 }
 
-export async function retailorAction(id: string) {
+/** Queues resumes (Generate / Retry, or Regenerate with `fresh`) and starts a worker. */
+export async function queueResumesAction(ids: string[], fresh = false) {
   await requireSession();
-  await retailorResume(id);
+  const queued = await queueResumes(ids, { fresh });
+  after(() => processResumes());
+  return queued;
 }

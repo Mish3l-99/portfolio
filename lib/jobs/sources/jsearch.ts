@@ -147,40 +147,50 @@ function reserve() {
   });
 }
 
-/** Rejected requests (bad key, no subscription) aren't billed, so give the slot back. */
-function refund(index: number) {
+/** Rejected requests (bad key, no subscription) aren't billed, so give the slots back. */
+function refund(count: number, next: number) {
   return updateDb((db) => {
     const usage = usageToday(db.jsearch);
-    db.jsearch = { ...usage, used: Math.max(0, usage.used - 1), next: index };
+    db.jsearch = { ...usage, used: Math.max(0, usage.used - count), next };
   });
 }
 
 export async function fetchJSearch(ctx: FetchContext) {
   const { apiKey, queries, dailyLimit } = jobsConfig.jsearch;
-  const found = new Map<string, Posting>();
   if (!apiKey) return [];
-  for (let n = 0; n < queries.length; n++) {
-    if (Date.now() > ctx.deadline) break;
+
+  // Claim today's slots first, then send the requests together — far faster than one by one.
+  const slots: number[] = [];
+  while (slots.length < queries.length) {
     const index = await reserve();
-    if (index === null) {
-      ctx.warn(
-        `JSearch: daily limit reached (${dailyLimit}/${dailyLimit} requests) — resets at midnight UAE time.`,
-      );
-      break;
-    }
-    const query = queries[index];
-    try {
-      for (const job of await search(query))
+    if (index === null) break;
+    slots.push(index);
+  }
+  if (slots.length < queries.length)
+    ctx.warn(
+      `JSearch: daily limit reached (${dailyLimit}/${dailyLimit} requests)${slots.length ? `, searched ${slots.length} of ${queries.length} terms` : ""} — resets at midnight UAE time.`,
+    );
+
+  const found = new Map<string, Posting>();
+  const results = await Promise.allSettled(
+    slots.map((index) => search(queries[index])),
+  );
+  let blocked: BlockedError | null = null;
+  const refunded: number[] = [];
+  for (const [i, result] of results.entries()) {
+    if (result.status === "fulfilled") {
+      for (const job of result.value)
         if (job.job_id && job.job_title && !found.has(job.job_id))
           found.set(job.job_id, toPosting(job));
-    } catch (error) {
-      if (error instanceof BlockedError) {
-        if (!/quota/.test(error.message)) await refund(index);
-        ctx.warn(error.message);
-        break;
-      }
-      ctx.warn(`JSearch “${query}”: ${(error as Error).message}`);
+      continue;
     }
+    const error = result.reason as Error;
+    if (error instanceof BlockedError) {
+      blocked = error;
+      if (!/quota/.test(error.message)) refunded.push(slots[i]);
+    } else ctx.warn(`JSearch “${queries[slots[i]]}”: ${error.message}`);
   }
+  if (refunded.length) await refund(refunded.length, refunded[0]);
+  if (blocked) ctx.warn(blocked.message);
   return [...found.values()];
 }

@@ -3,45 +3,38 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { candidate } from "../profile";
 import { getJob, updateJob } from "../store";
 import { polishSummary, tailorResume, type TailoredResume } from "../tailor";
-import type { Job } from "../types";
+import type { Job, Tailoring } from "../types";
 import { ResumeDocument } from "./document";
 
 export const resumeFilename = `${candidate.firstName}-${candidate.lastName}-Resume.pdf`;
 
 /**
- * The tailored content for a job. The first call tailors (plus the optional AI
- * polish) and saves the result, so later downloads are identical and free;
- * `retailor` rotates to a fresh phrasing.
+ * Tailors a job's resume (plus the optional AI polish). `fresh` rotates to new
+ * phrasing; otherwise the saved variant is reused.
  */
-async function tailoredFor(
-  job: Job,
-  { retailor = false } = {},
-): Promise<TailoredResume> {
-  if (job.tailoring && !retailor) {
-    const { headline, summary, aiUsed } = job.tailoring;
-    return {
-      ...tailorResume(job, job.tailoring.variant),
-      headline,
-      summary,
-      aiUsed,
-    };
-  }
-  const variant = retailor ? (job.tailoring?.variant ?? 0) + 1 : 0;
+export async function tailor(job: Job, { fresh = false } = {}) {
+  const variant = fresh
+    ? (job.tailoring?.variant ?? 0) + 1
+    : (job.tailoring?.variant ?? 0);
   const resume = await polishSummary(tailorResume(job, variant), job.title);
   const { headline, summary, matchedKeywords, focus, aiUsed, generatedAt } =
     resume;
-  await updateJob(job.id, {
-    tailoring: {
-      headline,
-      summary,
-      matchedKeywords,
-      focus,
-      aiUsed,
-      variant,
-      generatedAt,
-    },
-  });
-  return resume;
+  const tailoring: Tailoring = {
+    headline,
+    summary,
+    matchedKeywords,
+    focus,
+    aiUsed,
+    variant,
+    generatedAt,
+  };
+  return { resume, tailoring };
+}
+
+/** Rebuilds the full resume from the saved tailoring — no AI, instant. */
+function fromSaved(job: Job & { tailoring: Tailoring }): TailoredResume {
+  const { headline, summary, aiUsed, variant } = job.tailoring;
+  return { ...tailorResume(job, variant), headline, summary, aiUsed };
 }
 
 const pageCount = (pdf: Buffer) =>
@@ -75,15 +68,20 @@ export async function renderPdf(resume: TailoredResume) {
   return pdf;
 }
 
+/** The PDF for a job: from the saved tailoring when ready, otherwise tailored on the spot. */
 export async function renderResume(id: string) {
   const job = await getJob(id);
   if (!job) throw new Error(`Unknown job ${id}`);
-  return renderPdf(await tailoredFor(job));
-}
-
-/** Re-tailors without rendering (the dashboard's "Re-tailor" button). */
-export async function retailorResume(id: string) {
-  const job = await getJob(id);
-  if (!job) throw new Error(`Unknown job ${id}`);
-  return tailoredFor(job, { retailor: true });
+  if (job.tailoring) return renderPdf(fromSaved({ ...job, tailoring: job.tailoring }));
+  const { resume, tailoring } = await tailor(job);
+  await updateJob(id, {
+    tailoring,
+    resume: {
+      status: "ready",
+      fresh: false,
+      error: null,
+      updatedAt: new Date().toISOString(),
+    },
+  });
+  return renderPdf(resume);
 }

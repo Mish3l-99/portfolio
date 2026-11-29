@@ -25,6 +25,15 @@ export type Tailoring = {
   generatedAt: string;
 };
 
+/** Background preparation of the tailored resume. */
+export type ResumeState = {
+  status: "queued" | "generating" | "ready" | "failed";
+  /** Rotate to new phrasing when generated (the Regenerate button). */
+  fresh: boolean;
+  error: string | null;
+  updatedAt: string;
+};
+
 export type Job = {
   /** `${source}:${externalId}` */
   id: string;
@@ -57,6 +66,8 @@ export type Job = {
   appliedAt: string | null;
   updatedAt: string;
   tailoring: Tailoring | null;
+  /** Absent on jobs whose resume was never requested. */
+  resume?: ResumeState;
 };
 
 export type RunSummary = {
