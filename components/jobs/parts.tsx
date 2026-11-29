@@ -2,44 +2,32 @@ import type { JobRow } from "@/lib/jobs/view";
 import type { JobStatus, Workplace } from "@/lib/jobs/types";
 import { cn } from "@/utils";
 
-export const statusMeta: Record<
-  JobStatus,
+const statusMeta: Record<
+  JobStatus | "lowMatch",
   { label: string; className: string }
 > = {
   new: {
-    label: "Queued",
+    label: "To apply",
     className: "border-sky-400/30 bg-sky-400/10 text-sky-300",
   },
-  applying: {
-    label: "Applying…",
-    className:
-      "animate-pulse border-amber-400/30 bg-amber-400/10 text-amber-300",
-  },
+  lowMatch: { label: "Low match", className: "border-line text-muted" },
   applied: {
-    label: "Auto-applied",
+    label: "Applied",
     className: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
   },
-  applied_manual: {
-    label: "Applied by you",
-    className: "border-emerald-400/30 text-emerald-300",
-  },
-  needs_manual: {
-    label: "Needs you",
-    className: "border-brand/40 bg-brand/10 text-brand-soft",
-  },
-  external: {
-    label: "External site",
-    className: "border-amber-400/30 bg-amber-400/10 text-amber-300",
-  },
-  skipped: { label: "Skipped", className: "border-line text-muted" },
   dismissed: {
     label: "Dismissed",
     className: "border-line text-muted/70 line-through",
   },
 };
 
-export function StatusBadge({ status }: { status: JobStatus }) {
-  const meta = statusMeta[status];
+export function StatusBadge({
+  job,
+}: {
+  job: Pick<JobRow, "status" | "lowMatch">;
+}) {
+  const meta =
+    statusMeta[job.status === "new" && job.lowMatch ? "lowMatch" : job.status];
   return (
     <span
       className={cn(
@@ -70,9 +58,13 @@ export function SourceBadge({
       >
         {linkedin ? "LinkedIn" : "Indeed"}
       </span>
-      {job.easyApply && (
-        <span className="text-[11px] text-muted">
-          {linkedin ? "Easy Apply" : "Indeed Apply"}
+      {job.easyApply !== null && (
+        <span className="text-[11px] whitespace-nowrap text-muted">
+          {job.easyApply
+            ? linkedin
+              ? "Easy Apply"
+              : "Indeed Apply"
+            : "Company site"}
         </span>
       )}
     </span>
@@ -125,15 +117,6 @@ export function MatchMeter({ score }: { score: number }) {
 
 const aed = new Intl.NumberFormat("en-AE", { maximumFractionDigits: 0 });
 export const formatAed = (n: number) => aed.format(n);
-
-export function formatDate(iso: string) {
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 export function timeAgo(iso: string | null) {
   if (!iso) return "";

@@ -5,8 +5,8 @@ import {
   FiArrowUpRight,
   FiCheck,
   FiChevronDown,
-  FiFileText,
-  FiPlay,
+  FiDownload,
+  FiEye,
   FiRefreshCw,
   FiRotateCcw,
   FiSearch,
@@ -19,7 +19,6 @@ import { cn } from "@/utils";
 
 import {
   formatAed,
-  formatDate,
   MatchMeter,
   SourceBadge,
   StatusBadge,
@@ -29,44 +28,36 @@ import {
 
 export type RowAction =
   | { type: "status"; status: JobStatus }
-  | { type: "autoApply"; dryRun: boolean }
-  | { type: "regenerate" };
+  | { type: "retailor" };
 
-const tabs: { id: string; label: string; match: (s: JobStatus) => boolean }[] =
-  [
-    { id: "all", label: "All", match: (s) => s !== "dismissed" },
-    {
-      id: "you",
-      label: "Needs you",
-      match: (s) => s === "needs_manual" || s === "external",
-    },
-    {
-      id: "applied",
-      label: "Applied",
-      match: (s) => s === "applied" || s === "applied_manual",
-    },
-    {
-      id: "queue",
-      label: "Queue",
-      match: (s) => s === "new" || s === "applying",
-    },
-    { id: "skipped", label: "Skipped", match: (s) => s === "skipped" },
-    { id: "dismissed", label: "Dismissed", match: (s) => s === "dismissed" },
-  ];
+type OnAction = (job: JobRow, action: RowAction) => void;
+
+const tabs: { id: string; label: string; match: (j: JobRow) => boolean }[] = [
+  {
+    id: "todo",
+    label: "To apply",
+    match: (j) => j.status === "new" && !j.lowMatch,
+  },
+  { id: "applied", label: "Applied", match: (j) => j.status === "applied" },
+  {
+    id: "low",
+    label: "Low match",
+    match: (j) => j.status === "new" && Boolean(j.lowMatch),
+  },
+  { id: "dismissed", label: "Dismissed", match: (j) => j.status === "dismissed" },
+  { id: "all", label: "All", match: () => true },
+];
+
+const posted = (j: JobRow) => j.postedAt ?? j.foundAt;
 
 const sorts = {
-  newest: {
-    label: "Newest first",
-    fn: (a: JobRow, b: JobRow) => b.foundAt.localeCompare(a.foundAt),
-  },
-  oldest: {
-    label: "Oldest first",
-    fn: (a: JobRow, b: JobRow) => a.foundAt.localeCompare(b.foundAt),
-  },
   posted: {
-    label: "Recently posted",
-    fn: (a: JobRow, b: JobRow) =>
-      (b.postedAt ?? b.foundAt).localeCompare(a.postedAt ?? a.foundAt),
+    label: "Newest posted",
+    fn: (a: JobRow, b: JobRow) => posted(b).localeCompare(posted(a)),
+  },
+  found: {
+    label: "Newest found",
+    fn: (a: JobRow, b: JobRow) => b.foundAt.localeCompare(a.foundAt),
   },
   match: {
     label: "Best match",
@@ -75,10 +66,15 @@ const sorts = {
 };
 
 const iconBtn =
-  "grid size-8 place-items-center rounded-full border border-line text-muted transition hover:border-white/25 hover:text-fg disabled:opacity-40";
+  "grid size-8 shrink-0 place-items-center rounded-full border border-line text-muted transition hover:border-white/25 hover:text-fg disabled:opacity-40";
 
-const resumeHref = (id: string, params = "") =>
-  `/api/jobs/${encodeURIComponent(id)}/resume${params}`;
+export const resumeHref = (id: string, download = false) =>
+  `/api/jobs/${encodeURIComponent(id)}/resume${download ? "?download" : ""}`;
+
+const applyHref = (job: JobRow) => job.applyUrl ?? job.url;
+
+const place = (job: JobRow) =>
+  job.location.replace(/,?\s*United Arab Emirates/i, "") || "UAE";
 
 function Salary({ job }: { job: JobRow }) {
   return (
@@ -92,123 +88,77 @@ function Salary({ job }: { job: JobRow }) {
       ) : (
         <p className="text-muted/70">Not posted</p>
       )}
-      <p className="text-muted">asks {formatAed(job.expectedSalary)}</p>
+      <p className="text-muted">ask {formatAed(job.expectedSalary)}</p>
     </div>
   );
 }
 
-function Actions({
+/** Apply + resume: the two things you do with every posting. */
+function PrimaryActions({ job }: { job: JobRow }) {
+  return (
+    <>
+      <a
+        href={applyHref(job)}
+        target="_blank"
+        rel="noreferrer"
+        className={cn(
+          "px-3.5 py-1.5 text-xs whitespace-nowrap",
+          job.status === "new" ? "btn-primary" : "btn-ghost",
+        )}
+      >
+        {job.status === "applied" ? "Posting" : "Apply"} <FiArrowUpRight />
+      </a>
+      <a
+        href={resumeHref(job.id, true)}
+        className="btn-ghost px-3.5 py-1.5 text-xs whitespace-nowrap"
+        title="Download the resume tailored for this job"
+      >
+        <FiDownload /> Resume
+      </a>
+    </>
+  );
+}
+
+function StatusActions({
   job,
   busy,
   onAction,
 }: {
   job: JobRow;
   busy: boolean;
-  onAction: (job: JobRow, action: RowAction) => void;
+  onAction: OnAction;
 }) {
-  const manualUrl = job.applyUrl ?? job.url;
-  const needsYou = job.status === "needs_manual" || job.status === "external";
-  const done = job.status === "applied" || job.status === "applied_manual";
-
-  return (
-    <div className="flex items-center justify-end gap-1.5">
-      {needsYou && (
-        <a
-          href={manualUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="btn-primary px-3.5 py-1.5 text-xs whitespace-nowrap"
-        >
-          Apply <FiArrowUpRight />
-        </a>
-      )}
-      {(job.status === "new" || job.status === "skipped") && (
-        <a
-          href={manualUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="btn-ghost px-3.5 py-1.5 text-xs whitespace-nowrap"
-        >
-          {job.status === "skipped" ? "Apply anyway" : "Apply"}{" "}
-          <FiArrowUpRight />
-        </a>
-      )}
-      {done && (
-        <a
-          href={job.url}
-          target="_blank"
-          rel="noreferrer"
-          className="btn-ghost px-3.5 py-1.5 text-xs whitespace-nowrap"
-        >
-          Posting <FiArrowUpRight />
-        </a>
-      )}
-      <a
-        href={resumeHref(job.id)}
-        target="_blank"
-        rel="noreferrer"
-        className={iconBtn}
-        title="Tailored resume (PDF)"
-      >
-        <FiFileText />
-      </a>
-      {needsYou && (
+  const set = (status: JobStatus) => onAction(job, { type: "status", status });
+  if (job.status === "new")
+    return (
+      <>
         <button
           className={iconBtn}
           disabled={busy}
-          title="I applied — mark as done"
-          onClick={() =>
-            onAction(job, { type: "status", status: "applied_manual" })
-          }
+          title="I applied"
+          onClick={() => set("applied")}
         >
           <FiCheck />
         </button>
-      )}
-      {(job.status === "new" || job.status === "needs_manual") &&
-        job.easyApply !== false && (
-          <button
-            className={iconBtn}
-            disabled={busy}
-            title={job.status === "new" ? "Auto-apply now" : "Retry auto-apply"}
-            onClick={() => onAction(job, { type: "autoApply", dryRun: false })}
-          >
-            {job.status === "new" ? <FiPlay /> : <FiRefreshCw />}
-          </button>
-        )}
-      {job.status === "skipped" && (
         <button
           className={iconBtn}
           disabled={busy}
-          title="Queue for auto-apply"
-          onClick={() => onAction(job, { type: "status", status: "new" })}
+          title="Dismiss"
+          onClick={() => set("dismissed")}
         >
-          <FiPlay />
+          <FiX />
         </button>
-      )}
-      {job.status === "dismissed" ? (
-        <button
-          className={iconBtn}
-          disabled={busy}
-          title="Restore"
-          onClick={() => onAction(job, { type: "status", status: "new" })}
-        >
-          <FiRotateCcw />
-        </button>
-      ) : (
-        !done && (
-          <button
-            className={iconBtn}
-            disabled={busy}
-            title="Dismiss"
-            onClick={() =>
-              onAction(job, { type: "status", status: "dismissed" })
-            }
-          >
-            <FiX />
-          </button>
-        )
-      )}
-    </div>
+      </>
+    );
+  return (
+    <button
+      className={iconBtn}
+      disabled={busy}
+      title={job.status === "applied" ? "Undo — not applied" : "Restore"}
+      onClick={() => set("new")}
+    >
+      <FiRotateCcw />
+    </button>
   );
 }
 
@@ -219,27 +169,24 @@ function Details({
 }: {
   job: JobRow;
   busy: boolean;
-  onAction: (job: JobRow, action: RowAction) => void;
+  onAction: OnAction;
 }) {
   return (
     <div className="grid gap-6 border-t border-line bg-white/2 px-5 py-5 text-sm md:grid-cols-5">
       <div className="space-y-4 md:col-span-3">
-        {job.reason && (
+        {job.lowMatch && (
           <p>
-            <span className="text-muted">Status note · </span>
-            {job.reason}
+            <span className="text-muted">Why low match · </span>
+            {job.lowMatch}
           </p>
         )}
-        {job.unanswered.length > 0 && (
-          <div>
-            <p className="text-muted">Questions waiting for you</p>
-            <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
-              {job.unanswered.map((q) => (
-                <li key={q}>{q}</li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <p>
+          <span className="text-muted">If asked for expected salary · </span>
+          {formatAed(job.expectedSalary)} AED / month
+          {job.salary && (
+            <span className="text-muted"> (posted: {job.salary.text})</span>
+          )}
+        </p>
         <div>
           <p className="text-muted">From the posting</p>
           <p className="mt-1.5 leading-relaxed text-fg/80">
@@ -277,8 +224,7 @@ function Details({
           </>
         ) : (
           <p className="text-muted">
-            Resume not tailored yet. It&apos;s generated when you open it or
-            when the bot applies.
+            The resume is tailored the first time you open or download it.
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -288,36 +234,43 @@ function Details({
             rel="noreferrer"
             className="btn-ghost px-3.5 py-1.5 text-xs"
           >
-            <FiFileText /> Open resume
+            <FiEye /> Preview
           </a>
           <a
-            href={resumeHref(job.id, "?download")}
+            href={resumeHref(job.id, true)}
             className="btn-ghost px-3.5 py-1.5 text-xs"
           >
-            Download
+            <FiDownload /> Download
           </a>
           <button
-            className="btn-ghost px-3.5 py-1.5 text-xs"
+            className="btn-ghost px-3.5 py-1.5 text-xs disabled:opacity-40"
             disabled={busy}
-            onClick={() => onAction(job, { type: "regenerate" })}
+            title="Rewrite the summary and headline with fresh phrasing"
+            onClick={() => onAction(job, { type: "retailor" })}
           >
-            <FiRefreshCw /> Re-tailor
+            <FiRefreshCw className={cn(busy && "animate-spin")} /> Re-tailor
           </button>
-          {(job.status === "new" || job.status === "needs_manual") &&
-            job.easyApply !== false && (
-              <button
-                className="btn-ghost px-3.5 py-1.5 text-xs"
-                disabled={busy}
-                onClick={() =>
-                  onAction(job, { type: "autoApply", dryRun: true })
-                }
-              >
-                Dry-run this one
-              </button>
-            )}
         </div>
       </div>
     </div>
+  );
+}
+
+function ExpandButton({
+  expanded,
+  onClick,
+}: {
+  expanded: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={expanded ? "Collapse" : "Details"}
+      className="text-muted transition hover:text-fg"
+    >
+      <FiChevronDown className={cn("transition", expanded && "rotate-180")} />
+    </button>
   );
 }
 
@@ -328,18 +281,18 @@ export default function JobsTable({
 }: {
   jobs: JobRow[];
   busyId: string | null;
-  onAction: (job: JobRow, action: RowAction) => void;
+  onAction: OnAction;
 }) {
-  const [tab, setTab] = useState("all");
+  const [tab, setTab] = useState("todo");
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<"all" | "linkedin" | "indeed">("all");
-  const [sort, setSort] = useState<keyof typeof sorts>("newest");
+  const [sort, setSort] = useState<keyof typeof sorts>("posted");
   const [open, setOpen] = useState<string | null>(null);
 
   const counts = useMemo(
     () =>
       Object.fromEntries(
-        tabs.map((t) => [t.id, jobs.filter((j) => t.match(j.status)).length]),
+        tabs.map((t) => [t.id, jobs.filter(t.match).length]),
       ),
     [jobs],
   );
@@ -348,7 +301,7 @@ export default function JobsTable({
     const active = tabs.find((t) => t.id === tab)!;
     const q = query.trim().toLowerCase();
     return jobs
-      .filter((j) => active.match(j.status))
+      .filter(active.match)
       .filter((j) => source === "all" || j.source === source)
       .filter(
         (j) =>
@@ -357,6 +310,8 @@ export default function JobsTable({
       )
       .sort(sorts[sort].fn);
   }, [jobs, tab, query, source, sort]);
+
+  const toggle = (id: string) => setOpen(open === id ? null : id);
 
   return (
     <div className="card overflow-hidden">
@@ -377,7 +332,7 @@ export default function JobsTable({
               <span
                 className={cn(
                   "rounded-full px-1.5 font-mono text-[11px]",
-                  t.id === "you" && counts.you
+                  t.id === "todo" && counts.todo
                     ? "bg-brand text-white"
                     : "bg-white/8 text-muted",
                 )}
@@ -388,13 +343,13 @@ export default function JobsTable({
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative">
+          <label className="relative w-full sm:w-auto">
             <FiSearch className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search role or company"
-              className="w-56 rounded-full border border-line bg-white/3 py-1.5 pr-3 pl-9 text-sm outline-none focus:border-white/25"
+              className="w-full rounded-full border border-line bg-white/3 py-1.5 pr-3 pl-9 text-sm outline-none focus:border-white/25 sm:w-56"
             />
           </label>
           <select
@@ -420,16 +375,82 @@ export default function JobsTable({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[1080px] text-left text-sm">
+      {/* Phone: cards */}
+      <ul className="divide-y divide-line md:hidden">
+        {rows.map((job) => (
+          <li
+            key={job.id}
+            className={cn(job.status === "dismissed" && "opacity-50")}
+          >
+            <div className="space-y-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <a
+                    href={job.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium"
+                  >
+                    {job.title}
+                  </a>
+                  <p className="text-sm text-muted">
+                    {job.company} · {place(job)}
+                  </p>
+                </div>
+                <ExpandButton
+                  expanded={open === job.id}
+                  onClick={() => toggle(job.id)}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                <SourceBadge job={job} />
+                <WorkplaceChip workplace={job.workplace} />
+                <MatchMeter score={job.score} />
+                <span className="text-muted" suppressHydrationWarning>
+                  {timeAgo(posted(job))}
+                </span>
+                {job.salary && (
+                  <span className="text-fg">
+                    {formatAed(job.salary.min ?? 0)}
+                    {job.salary.max !== job.salary.min &&
+                      `–${formatAed(job.salary.max ?? 0)}`}{" "}
+                    AED
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <PrimaryActions job={job} />
+                <span className="ml-auto flex gap-1.5">
+                  <StatusActions
+                    job={job}
+                    busy={busyId === job.id}
+                    onAction={onAction}
+                  />
+                </span>
+              </div>
+            </div>
+            {open === job.id && (
+              <Details
+                job={job}
+                busy={busyId === job.id}
+                onAction={onAction}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {/* Desktop: table */}
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[980px] text-left text-sm">
           <thead className="text-xs tracking-wide text-muted uppercase">
             <tr className="border-b border-line">
               <th className="w-8 py-3 pl-4" />
-              <th className="py-3 pr-4 font-medium">Found</th>
+              <th className="py-3 pr-4 font-medium">Posted</th>
               <th className="py-3 pr-4 font-medium">Role</th>
               <th className="py-3 pr-4 font-medium">Source</th>
               <th className="py-3 pr-4 font-medium">Where</th>
-              <th className="py-3 pr-4 font-medium">Salary (AED/mo)</th>
+              <th className="py-3 pr-4 font-medium">AED / month</th>
               <th className="py-3 pr-4 font-medium">Match</th>
               <th className="py-3 pr-4 font-medium">Status</th>
               <th className="py-3 pr-4 text-right font-medium">Actions</th>
@@ -447,26 +468,19 @@ export default function JobsTable({
                     )}
                   >
                     <td className="py-4 pl-4">
-                      <button
-                        onClick={() => setOpen(expanded ? null : job.id)}
-                        aria-label={expanded ? "Collapse" : "Expand"}
-                        className="text-muted transition hover:text-fg"
-                      >
-                        <FiChevronDown
-                          className={cn("transition", expanded && "rotate-180")}
-                        />
-                      </button>
+                      <ExpandButton
+                        expanded={expanded}
+                        onClick={() => toggle(job.id)}
+                      />
                     </td>
                     <td className="py-4 pr-4 whitespace-nowrap">
-                      <p suppressHydrationWarning>{formatDate(job.foundAt)}</p>
-                      {job.postedAt && (
-                        <p
-                          className="text-xs text-muted"
-                          suppressHydrationWarning
-                        >
-                          posted {timeAgo(job.postedAt)}
-                        </p>
-                      )}
+                      <p suppressHydrationWarning>{timeAgo(posted(job))}</p>
+                      <p
+                        className="text-xs text-muted"
+                        suppressHydrationWarning
+                      >
+                        found {timeAgo(job.foundAt)}
+                      </p>
                     </td>
                     <td className="max-w-[300px] py-4 pr-4">
                       <a
@@ -482,12 +496,9 @@ export default function JobsTable({
                     <td className="py-4 pr-4">
                       <SourceBadge job={job} />
                     </td>
-                    <td className="max-w-[180px] py-4 pr-4">
+                    <td className="max-w-[160px] py-4 pr-4">
                       <p className="truncate" title={job.location}>
-                        {job.location.replace(
-                          /,?\s*United Arab Emirates/i,
-                          "",
-                        ) || "UAE"}
+                        {place(job)}
                       </p>
                       <WorkplaceChip workplace={job.workplace} />
                     </td>
@@ -497,9 +508,9 @@ export default function JobsTable({
                     <td className="py-4 pr-4">
                       <MatchMeter score={job.score} />
                     </td>
-                    <td className="max-w-[200px] py-4 pr-4">
-                      <StatusBadge status={job.status} />
-                      {job.appliedAt && (
+                    <td className="max-w-[180px] py-4 pr-4">
+                      <StatusBadge job={job} />
+                      {job.status === "applied" && job.appliedAt && (
                         <p
                           className="mt-1 text-xs text-muted"
                           suppressHydrationWarning
@@ -507,21 +518,24 @@ export default function JobsTable({
                           {timeAgo(job.appliedAt)}
                         </p>
                       )}
-                      {!job.appliedAt && job.reason && (
+                      {job.status === "new" && job.lowMatch && (
                         <p
                           className="mt-1 line-clamp-2 text-xs text-muted"
-                          title={job.reason}
+                          title={job.lowMatch}
                         >
-                          {job.reason}
+                          {job.lowMatch}
                         </p>
                       )}
                     </td>
                     <td className="py-4 pr-4">
-                      <Actions
-                        job={job}
-                        busy={busyId === job.id}
-                        onAction={onAction}
-                      />
+                      <div className="flex items-center justify-end gap-1.5">
+                        <PrimaryActions job={job} />
+                        <StatusActions
+                          job={job}
+                          busy={busyId === job.id}
+                          onAction={onAction}
+                        />
+                      </div>
                     </td>
                   </tr>
                   {expanded && (
@@ -540,17 +554,18 @@ export default function JobsTable({
             })}
           </tbody>
         </table>
-        {rows.length === 0 && (
-          <div className="px-6 py-20 text-center">
-            <p className="font-serif text-2xl italic">Nothing here yet.</p>
-            <p className="mt-2 text-sm text-muted">
-              {jobs.length
-                ? "Try another tab or clear the search."
-                : "Connect your accounts, then fetch jobs to get started."}
-            </p>
-          </div>
-        )}
       </div>
+
+      {rows.length === 0 && (
+        <div className="px-6 py-20 text-center">
+          <p className="font-serif text-2xl italic">Nothing here yet.</p>
+          <p className="mt-2 text-sm text-muted">
+            {jobs.length
+              ? "Try another tab or clear the search."
+              : "Hit “Search now” to pull in the latest postings."}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

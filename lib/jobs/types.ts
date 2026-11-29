@@ -2,20 +2,8 @@ export type JobSource = "linkedin" | "indeed";
 
 export type Workplace = "hybrid" | "remote" | "onsite" | "unknown";
 
-/**
- * Lifecycle of a posting:
- * new → (skipped | applying → applied | needs_manual | external)
- * The user can then move needs_manual/external → applied_manual, or dismiss anything.
- */
-export type JobStatus =
-  | "new"
-  | "skipped"
-  | "applying"
-  | "applied"
-  | "needs_manual"
-  | "external"
-  | "applied_manual"
-  | "dismissed";
+/** new → applied (by you) or dismissed. Either can be undone. */
+export type JobStatus = "new" | "applied" | "dismissed";
 
 export type Salary = {
   /** Monthly AED, already normalised from yearly/hourly/USD. */
@@ -31,6 +19,8 @@ export type Tailoring = {
   matchedKeywords: string[];
   focus: "frontend" | "fullstack" | "backend";
   aiUsed: boolean;
+  /** Bumped by "Re-tailor" to rotate phrasing. */
+  variant: number;
   generatedAt: string;
 };
 
@@ -43,50 +33,40 @@ export type Job = {
   company: string;
   location: string;
   workplace: Workplace;
+  /** The posting on LinkedIn / Indeed. */
   url: string;
-  /** Off-site application link when the posting isn't Easy Apply / Indeed Apply. */
+  /** Company-site application link, when the posting sends you off-site. */
   applyUrl: string | null;
+  /** Easy Apply / Indeed Apply. null = unknown. */
   easyApply: boolean | null;
   description: string;
   postedAt: string | null;
   foundAt: string;
   salary: Salary | null;
-  /** Monthly AED we'll put in any "expected salary" field. Never below the floor. */
+  /** Monthly AED to put in any "expected salary" field. Never below the floor. */
   expectedSalary: number;
   score: number;
+  /** Why it looks like a weak fit; null for good matches. */
+  lowMatch: string | null;
   status: JobStatus;
-  /** Why it was skipped / why auto-apply gave up. */
-  reason: string | null;
-  /** Form questions the bot couldn't answer, so you know what to expect. */
-  unanswered: string[];
-  attempts: number;
   appliedAt: string | null;
   updatedAt: string;
   tailoring: Tailoring | null;
 };
 
-export type RunLog = {
-  at: string;
-  level: "info" | "warn" | "error";
-  msg: string;
-};
-
-export type RunMode = "fetch" | "apply" | "full";
-
 export type RunSummary = {
   id: string;
-  mode: RunMode;
-  dryRun: boolean;
+  trigger: "manual" | "cron";
   startedAt: string;
   finishedAt: string | null;
-  found: number;
-  applied: number;
-  needsYou: number;
-  error: string | null;
+  /** Postings seen this run (before de-duplication against what's saved). */
+  seen: number;
+  added: number;
+  warnings: string[];
 };
 
 export type Db = {
-  version: 1;
+  version: 2;
   jobs: Record<string, Job>;
   runs: RunSummary[];
 };

@@ -1,8 +1,11 @@
 import { connection } from "next/server";
 
 import Dashboard from "@/components/jobs/Dashboard";
-import { isServerless, jobsConfig } from "@/lib/jobs/config";
+import { jobsConfig } from "@/lib/jobs/config";
 import { dashboardData } from "@/lib/jobs/view";
+
+/** The "Search now" server action runs here and can take a few minutes. */
+export const maxDuration = 300;
 
 export default async function JobsPage() {
   await connection();
@@ -15,8 +18,6 @@ export default async function JobsPage() {
         searches: jobsConfig.searches,
         sources: jobsConfig.sources,
         aiEnabled: jobsConfig.ai.enabled,
-        maxPerRun: jobsConfig.maxApplicationsPerRun,
-        serverless: isServerless,
       }}
     />
   );

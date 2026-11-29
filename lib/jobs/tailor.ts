@@ -188,11 +188,8 @@ function summaryFor(
     ["React", "Next.js", "TypeScript", "JavaScript", "Redux", "Tailwind CSS"],
     3,
   );
-  const be = top(
-    weights,
-    ["Node.js", "Express", "Laravel", "PHP", "MySQL", "MongoDB"],
-    3,
-  );
+  // Server frameworks only; databases read oddly in "frontends backed by …".
+  const be = top(weights, ["Node.js", "Express", "Laravel", "PHP"], 2);
   const feList = join(fe.length ? fe : ["React", "Next.js", "TypeScript"]);
   const beList = join(be.length ? be : ["Node.js", "Laravel"]);
 
@@ -207,7 +204,7 @@ function summaryFor(
     fullstack: pick(
       [
         `Full stack developer with ${years}+ years delivering production web applications end to end — ${feList} on the frontend, ${beList} behind it.`,
-        `Full-stack web developer with ${years}+ years across freelance, startup and mid-sized teams, building with ${feList} and ${beList}.`,
+        `Full-stack web developer with ${years}+ years across freelance, startup and mid-sized teams, building ${feList} frontends backed by ${beList}.`,
       ],
       seed,
     ),
@@ -248,8 +245,9 @@ function summaryFor(
 
 export function tailorResume(
   job: Pick<Job, "id" | "title" | "description" | "workplace">,
+  variant = 0,
 ): TailoredResume {
-  const seed = hash(job.id);
+  const seed = hash(variant ? `${job.id}#${variant}` : job.id);
   const weights = weigh(job);
   const focus = focusOf(job.title, weights);
   const relevance = (tags: string[]) =>
@@ -289,6 +287,7 @@ export function tailorResume(
       .map(([k]) => k),
     focus,
     aiUsed: false,
+    variant,
     generatedAt: new Date().toISOString(),
     roles: tailoredRoles,
     skills,

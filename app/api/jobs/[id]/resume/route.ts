@@ -1,12 +1,9 @@
-import fs from "node:fs/promises";
-import path from "node:path";
-
 import type { NextRequest } from "next/server";
 
-import { generateResumeById } from "@/lib/jobs/resume";
+import { renderResume, resumeFilename } from "@/lib/jobs/resume";
 import { requireSession } from "@/lib/jobs/session";
 
-/** Serves (and lazily generates) the tailored resume for one posting. */
+/** Renders the tailored resume for one posting. `?download` saves instead of previewing. */
 export async function GET(
   request: NextRequest,
   ctx: RouteContext<"/api/jobs/[id]/resume">,
@@ -18,13 +15,11 @@ export async function GET(
   }
   const { id } = await ctx.params;
   try {
-    const file = await generateResumeById(decodeURIComponent(id), {
-      force: request.nextUrl.searchParams.has("regenerate"),
-    });
-    return new Response(new Uint8Array(await fs.readFile(file)), {
+    const pdf = await renderResume(decodeURIComponent(id));
+    return new Response(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `${request.nextUrl.searchParams.has("download") ? "attachment" : "inline"}; filename="${path.basename(file)}"`,
+        "Content-Disposition": `${request.nextUrl.searchParams.has("download") ? "attachment" : "inline"}; filename="${resumeFilename}"`,
         "Cache-Control": "no-store",
       },
     });

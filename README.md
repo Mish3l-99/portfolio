@@ -31,17 +31,18 @@ NEXT_PUBLIC_CHATKIT_WORKFLOW_ID=...
 | `lib/site.ts`                  | Name, email, social links, nav                    |
 | `lib/skills.ts`                | Skill groups and icons                            |
 | `data.json`, `lib/projects.ts` | Project content and typed helpers                 |
-| `app/jobs/`, `lib/jobs/`       | Private job-application tool (see below)          |
+| `app/jobs/`, `lib/jobs/`       | Private job board + tailored resumes (see below)  |
 
 To add a project, append it to `data.json` and drop its screenshot in `public/assets/projects/`.
 
-## Job-application tool (`/jobs`)
+## Job board (`/jobs`)
 
-A private dashboard that finds UAE roles on LinkedIn and Indeed, tailors a resume
-for each one, auto-applies through Easy Apply / Indeed Apply where it can, and
-lists everything else under **Needs you** with a one-click Apply button.
+A private dashboard that collects UAE roles from LinkedIn and Indeed and builds a
+one-page resume tailored to each posting. You apply yourself: open the posting,
+download its resume, then tick it off.
 
-It drives your own Chrome profile, so it runs **locally** (`pnpm dev`), not on Vercel.
+No browser automation is involved. Jobs are fetched over plain HTTP and the PDF is
+rendered with `@react-pdf/renderer`, so it runs locally or on Vercel.
 Without `JOBS_USERNAME`/`JOBS_PASSWORD` set, `/jobs` returns 404.
 
 ```
@@ -49,25 +50,26 @@ JOBS_USERNAME=...
 JOBS_PASSWORD=...
 # optional
 JOBS_MIN_SALARY=15000          # monthly AED floor, never asked below this
-JOBS_DEFAULT_SALARY=18000      # asked when a posting shows no range
+JOBS_DEFAULT_SALARY=18000      # suggested ask when a posting shows no range
 JOBS_KEYWORDS=React Developer,Full Stack Developer
-JOBS_MAX_APPLY_PER_RUN=15
-JOBS_AI=false                  # turn off the one small summary-polish call per job
-JOBS_HEADLESS=true             # hide the Chrome window during runs
+JOBS_EXCLUDE_COMPANIES=Evolvex # never listed
+JOBS_AI=false                  # turn off the one small summary-polish call per resume
 ```
 
-1. Open `/jobs`, sign in, click **Connect accounts** and log in to LinkedIn + Indeed in the Chrome window.
-2. Do a **dry run** first: forms are filled up to Submit and nothing is sent.
-3. Run for real from the dashboard, or on a schedule: `pnpm jobs` (`fetch`, `apply`, `--dry-run`).
+**On Vercel** add the variables above, plus:
 
-| Path                        | What lives there                                         |
-| --------------------------- | -------------------------------------------------------- |
-| `lib/jobs/profile.ts`       | Structured resume + screening answers — **review these** |
-| `lib/jobs/tailor.ts`        | Per-job resume tailoring                                 |
-| `lib/jobs/apply/answers.ts` | Question → answer rules                                  |
-| `lib/jobs/sources/`         | LinkedIn / Indeed search                                 |
-| `lib/jobs/apply/`           | Easy Apply / Indeed Apply automation                     |
-| `.jobs/` (gitignored)       | db, tailored PDFs, browser profile, failure screenshots  |
+- **Storage:** Vercel → Storage → Upstash Redis (free). It sets `KV_REST_API_URL` /
+  `KV_REST_API_TOKEN`; without it the server can't save jobs. Locally, jobs go to `.jobs/db.json`.
+- **Daily search (optional):** set `CRON_SECRET` to any random string. `vercel.json`
+  runs a search every day at 08:00 UAE time.
+
+| Path                       | What lives there                                       |
+| -------------------------- | ------------------------------------------------------ |
+| `lib/jobs/profile.ts`      | Structured resume the tailoring picks from             |
+| `lib/jobs/tailor.ts`       | Per-job tailoring (bullet order, skills, summary)      |
+| `lib/jobs/resume/`         | PDF layout                                             |
+| `lib/jobs/sources/`        | LinkedIn / Indeed search                               |
+| `lib/jobs/store.ts`        | Storage (Redis or `.jobs/db.json`)                     |
 
 ## Scripts
 
@@ -75,4 +77,3 @@ JOBS_HEADLESS=true             # hide the Chrome window during runs
 - `pnpm build` — production build
 - `pnpm start` — serve the production build
 - `pnpm lint` — run ESLint
-- `pnpm jobs` — run the job tool from the terminal (cron-friendly)

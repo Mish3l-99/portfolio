@@ -16,10 +16,10 @@ const list = (key: string, fallback: string[]) =>
 const minSalary = num("JOBS_MIN_SALARY", 15000);
 
 export const jobsConfig = {
-  /** Everything the tool writes (db, tailored resumes, browser profile). Gitignored. */
+  /** Local storage (db.json) when no Redis is configured. Gitignored. */
   dataDir: path.resolve(env("JOBS_DATA_DIR") ?? ".jobs"),
 
-  /** Monthly AED floor — never asked for less, postings capped below it are skipped. */
+  /** Monthly AED floor — never asked for less; postings capped below it are marked low match. */
   minSalary,
   /** Asked for when a posting doesn't show a range. */
   defaultSalary: Math.max(minSalary, num("JOBS_DEFAULT_SALARY", 18000)),
@@ -43,37 +43,33 @@ export const jobsConfig = {
     "linkedin" | "indeed"
   )[],
 
-  /** Postings scoring below this are listed as skipped instead of applied to. */
+  /** Postings scoring below this are marked low match. */
   minScore: num("JOBS_MIN_SCORE", 3),
-  /** Never applied to — matched case-insensitively against the company name. */
+  /** Never listed — matched case-insensitively against the company name. */
   excludedCompanies: list("JOBS_EXCLUDE_COMPANIES", ["Evolvex"]),
-  /** Hard cap per run — keeps volume reasonable and leaves room to review. */
-  maxApplicationsPerRun: num("JOBS_MAX_APPLY_PER_RUN", 15),
-
-  browser: {
-    /** System Chrome is used so nothing extra has to be downloaded. */
-    executablePath: env("JOBS_CHROME_PATH"),
-    channel: env("JOBS_CHROME_PATH") ? undefined : "chrome",
-    headless: env("JOBS_HEADLESS") === "true",
-  },
+  /** Postings older than this are dropped from storage (applied ones are kept). */
+  keepDays: num("JOBS_KEEP_DAYS", 60),
 
   ai: {
     apiKey: env("OPENAI_API_KEY"),
     model: env("JOBS_OPENAI_MODEL") ?? "gpt-5-mini",
-    /** One short call per job to polish the summary. Set to "false" for zero AI. */
+    /** One short call per resume to polish the summary. Set to "false" for zero AI. */
     enabled: env("JOBS_AI") !== "false" && Boolean(env("OPENAI_API_KEY")),
+  },
+
+  /** Upstash Redis (or Vercel KV, which is Upstash) — needed to store jobs on a serverless host. */
+  redis: {
+    url: env("KV_REST_API_URL") ?? env("UPSTASH_REDIS_REST_URL"),
+    token: env("KV_REST_API_TOKEN") ?? env("UPSTASH_REDIS_REST_TOKEN"),
   },
 };
 
 export const jobsPaths = {
   db: path.join(jobsConfig.dataDir, "db.json"),
   lock: path.join(jobsConfig.dataDir, "db.lock"),
-  resumes: path.join(jobsConfig.dataDir, "resumes"),
-  profile: path.join(jobsConfig.dataDir, "browser-profile"),
-  screenshots: path.join(jobsConfig.dataDir, "screenshots"),
 };
 
-/** Serverless hosts have no writable disk or Chrome; the tool is meant to run locally. */
+/** Serverless hosts have no persistent disk, so they need Redis. */
 export const isServerless = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME,
 );
