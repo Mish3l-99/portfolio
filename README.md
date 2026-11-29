@@ -53,6 +53,7 @@ JOBS_PASSWORD=...
 JSEARCH_API_KEY=...            # OpenWeb Ninja key, subscribed to JSearch (free plan ≈ 200 requests/month)
 # optional
 JOBS_JSEARCH_QUERIES=Frontend Developer,Full Stack Developer   # 1 request each per search
+JOBS_JSEARCH_DAILY_LIMIT=7     # hard cap on JSearch requests per day (UAE time)
 JOBS_MIN_SALARY=15000          # monthly AED floor, never asked below this
 JOBS_DEFAULT_SALARY=18000      # suggested ask when a posting shows no range
 JOBS_KEYWORDS=React Developer,Full Stack Developer

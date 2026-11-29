@@ -60,6 +60,8 @@ export const jobsConfig = {
   /** OpenWeb Ninja JSearch (Google for Jobs). One query = one request; the free plan is ~200/month. */
   jsearch: {
     apiKey: env("JSEARCH_API_KEY"),
+    /** Hard cap on requests per day (UAE time). 7/day ≈ the free plan's 200/month. */
+    dailyLimit: num("JOBS_JSEARCH_DAILY_LIMIT", 7),
     queries: list("JOBS_JSEARCH_QUERIES", [
       "Frontend Developer",
       "Full Stack Developer",

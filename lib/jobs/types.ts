@@ -70,8 +70,17 @@ export type RunSummary = {
   warnings: string[];
 };
 
+/** JSearch requests made today (UAE time), to stay inside the free plan. */
+export type JSearchUsage = {
+  day: string;
+  used: number;
+  /** Index of the query the next search starts with, so partial searches rotate. */
+  next: number;
+};
+
 export type Db = {
   version: 2;
   jobs: Record<string, Job>;
   runs: RunSummary[];
+  jsearch?: JSearchUsage;
 };

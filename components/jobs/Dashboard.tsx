@@ -28,6 +28,8 @@ type Settings = {
   searches: string[];
   sources: string[];
   aiEnabled: boolean;
+  /** Daily JSearch request cap; null when JSearch isn't configured. */
+  jsearchLimit: number | null;
 };
 
 const sourceName = (s: string) =>
@@ -220,6 +222,24 @@ export default function Dashboard({
               {searching ? "Searching…" : "Search now"}
             </button>
           </div>
+
+          {settings.jsearchLimit !== null && (
+            <p className="mt-4 text-xs text-muted">
+              Google Jobs requests left today:{" "}
+              <span
+                className={cn(
+                  "font-mono",
+                  data.jsearchUsed >= settings.jsearchLimit
+                    ? "text-brand-soft"
+                    : "text-fg",
+                )}
+              >
+                {Math.max(0, settings.jsearchLimit - data.jsearchUsed)} /{" "}
+                {settings.jsearchLimit}
+              </span>{" "}
+              · resets at midnight UAE time
+            </p>
+          )}
 
           {notice && (
             <div

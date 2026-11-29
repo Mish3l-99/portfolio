@@ -18,6 +18,9 @@ export default async function JobsPage() {
         searches: jobsConfig.searches,
         sources: jobsConfig.sources,
         aiEnabled: jobsConfig.ai.enabled,
+        jsearchLimit: jobsConfig.jsearch.apiKey
+          ? jobsConfig.jsearch.dailyLimit
+          : null,
       }}
     />
   );

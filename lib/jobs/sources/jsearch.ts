@@ -1,6 +1,7 @@
 import { jobsConfig } from "../config";
 import { parseSalary, salaryFrom } from "../salary";
-import type { Workplace } from "../types";
+import { updateDb } from "../store";
+import type { JSearchUsage, Workplace } from "../types";
 import {
   BlockedError,
   clean,
@@ -13,7 +14,7 @@ import {
  * Google for Jobs through OpenWeb Ninja's JSearch API. An official API, so it
  * works from a server, and in the UAE it also covers Bayt, GulfTalent,
  * Naukrigulf and company career pages — not just LinkedIn.
- * Each query costs one request, so the query list is kept short.
+ * Each query costs one request; a daily cap keeps it inside the free plan.
  */
 
 const ENDPOINT = "https://api.openwebninja.com/jsearch/search";
@@ -121,23 +122,65 @@ function toPosting(j: JSearchJob): Posting {
   };
 }
 
+/** Today's date in the UAE, e.g. "2026-11-29". The daily cap resets at UAE midnight. */
+const uaeDay = () =>
+  new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
+
+export function usageToday(usage?: JSearchUsage): JSearchUsage {
+  const day = uaeDay();
+  return usage?.day === day ? usage : { day, used: 0, next: usage?.next ?? 0 };
+}
+
+/**
+ * Claims one request from today's budget before it's sent, so the dashboard
+ * and the daily cron can never overshoot together. Returns the query index
+ * to run, or null when the budget is spent.
+ */
+function reserve() {
+  const { queries, dailyLimit } = jobsConfig.jsearch;
+  return updateDb((db) => {
+    const usage = usageToday(db.jsearch);
+    if (usage.used >= dailyLimit) return null;
+    const index = usage.next % queries.length;
+    db.jsearch = { ...usage, used: usage.used + 1, next: index + 1 };
+    return index;
+  });
+}
+
+/** Rejected requests (bad key, no subscription) aren't billed, so give the slot back. */
+function refund(index: number) {
+  return updateDb((db) => {
+    const usage = usageToday(db.jsearch);
+    db.jsearch = { ...usage, used: Math.max(0, usage.used - 1), next: index };
+  });
+}
+
 export async function fetchJSearch(ctx: FetchContext) {
+  const { apiKey, queries, dailyLimit } = jobsConfig.jsearch;
   const found = new Map<string, Posting>();
-  if (!jobsConfig.jsearch.apiKey) return [];
-  try {
-    for (const query of jobsConfig.jsearch.queries) {
-      if (Date.now() > ctx.deadline) break;
-      try {
-        for (const job of await search(query))
-          if (job.job_id && job.job_title && !found.has(job.job_id))
-            found.set(job.job_id, toPosting(job));
-      } catch (error) {
-        if (error instanceof BlockedError) throw error;
-        ctx.warn(`JSearch “${query}”: ${(error as Error).message}`);
-      }
+  if (!apiKey) return [];
+  for (let n = 0; n < queries.length; n++) {
+    if (Date.now() > ctx.deadline) break;
+    const index = await reserve();
+    if (index === null) {
+      ctx.warn(
+        `JSearch: daily limit reached (${dailyLimit}/${dailyLimit} requests) — resets at midnight UAE time.`,
+      );
+      break;
     }
-  } catch (error) {
-    ctx.warn((error as Error).message);
+    const query = queries[index];
+    try {
+      for (const job of await search(query))
+        if (job.job_id && job.job_title && !found.has(job.job_id))
+          found.set(job.job_id, toPosting(job));
+    } catch (error) {
+      if (error instanceof BlockedError) {
+        if (!/quota/.test(error.message)) await refund(index);
+        ctx.warn(error.message);
+        break;
+      }
+      ctx.warn(`JSearch “${query}”: ${(error as Error).message}`);
+    }
   }
   return [...found.values()];
 }
