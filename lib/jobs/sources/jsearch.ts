@@ -156,19 +156,20 @@ function refund(count: number, next: number) {
 }
 
 export async function fetchJSearch(ctx: FetchContext) {
-  const { apiKey, queries, dailyLimit } = jobsConfig.jsearch;
+  const { apiKey, queries, dailyLimit, perSearch } = jobsConfig.jsearch;
   if (!apiKey) return [];
+  const wanted = Math.min(perSearch, queries.length);
 
   // Claim today's slots first, then send the requests together — far faster than one by one.
   const slots: number[] = [];
-  while (slots.length < queries.length) {
+  while (slots.length < wanted) {
     const index = await reserve();
     if (index === null) break;
     slots.push(index);
   }
-  if (slots.length < queries.length)
+  if (slots.length < wanted)
     ctx.warn(
-      `JSearch: daily limit reached (${dailyLimit}/${dailyLimit} requests)${slots.length ? `, searched ${slots.length} of ${queries.length} terms` : ""} — resets at midnight UAE time.`,
+      `JSearch: daily limit reached (${dailyLimit}/${dailyLimit} requests)${slots.length ? `, searched ${slots.length} of ${wanted} terms` : ""} — resets at midnight UAE time.`,
     );
 
   const found = new Map<string, Posting>();

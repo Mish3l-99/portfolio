@@ -63,11 +63,11 @@ export const jobsConfig = {
     /** Hard cap on requests per day (UAE time). 7/day ≈ the free plan's 200/month. */
     dailyLimit: num("JOBS_JSEARCH_DAILY_LIMIT", 7),
     queries: list("JOBS_JSEARCH_QUERIES", [
-      "Frontend Developer",
+      "Frontend Developer React",
       "Full Stack Developer",
-      "React Developer",
-      "Software Engineer JavaScript",
     ]),
+    /** Requests per search. Extra queries rotate across searches instead of adding requests. */
+    perSearch: 2,
   },
 
   /** Postings scoring below this are marked low match. */
